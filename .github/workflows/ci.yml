@@ -27,8 +27,12 @@ jobs:
           persist-credentials: false
       - run: pipx run ruff==${RUFF_VERSION} check
       - run: pipx run ruff==${RUFF_VERSION} format --check
-      # The type checker resolves libvirt from the system interpreter.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-libvirt
+      # The type checker resolves imports from the system interpreter: libvirt
+      # for the package, pytest for the tests (without it, pytest.fail() and
+      # pytest.skip() are not known to end a function).
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          python3-libvirt python3-pytest
       - run: make typecheck
 
   test:
