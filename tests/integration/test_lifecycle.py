@@ -5,6 +5,9 @@ when CLOUDVM_INTEGRATION=1 (``make integration``). Settings:
 
 - ``LIBVIRT_DEFAULT_URI``: hypervisor to use (default ``qemu:///system``)
 - ``CLOUDVM_IT_DISTRO``: distribution to build (default ``ubuntu24.04``)
+- ``CLOUDVM_IT_SSH_PROXY``: an ssh ``ProxyCommand`` for reaching the VM, for a
+  remote hypervisor whose VM network this machine has no route to, such as
+  ``ssh -W %h:%p user@hypervisor``
 
 The pool and network come from launch-vm.ini as usual. The base image is
 downloaded if the pool does not have it yet. The VM gets a random
@@ -149,8 +152,11 @@ class Guest:
             "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
             "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
             "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR",
-            f"{TEST_USER}@{address}",
         ]  # fmt: skip
+        proxy = os.environ.get("CLOUDVM_IT_SSH_PROXY")
+        if proxy:
+            self.command += ["-o", f"ProxyCommand={proxy}"]
+        self.command.append(f"{TEST_USER}@{address}")
 
     def run(self, remote: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

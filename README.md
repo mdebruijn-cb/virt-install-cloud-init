@@ -319,6 +319,16 @@ requested sizes. It then removes the VM again, also when the test fails. It
 uses your `launch-vm.ini` for the pool and network; `CLOUDVM_IT_DISTRO`
 (default `ubuntu24.04`) picks the image.
 
+Against a remote hypervisor, this machine usually has no route to the VM's
+network. `CLOUDVM_IT_SSH_PROXY` sends the test's SSH login through the
+hypervisor:
+
+```bash
+export LIBVIRT_DEFAULT_URI="qemu+ssh://user@hypervisor/system"
+export CLOUDVM_IT_SSH_PROXY="ssh -W %h:%p user@hypervisor"
+make integration
+```
+
 CI (`.github/workflows/ci.yml`) runs the lint, type check and coverage steps
 on Ubuntu 24.04 and 26.04. Dependabot keeps its commit-pinned actions
 current.
