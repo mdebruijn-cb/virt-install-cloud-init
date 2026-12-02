@@ -132,7 +132,7 @@ def test_url_with_percent_is_kept_literally(env: dict[str, str]) -> None:
 
 
 def test_unknown_distribution_lists_available(env: dict[str, str]) -> None:
-    with pytest.raises(CloudVMError, match="Available: almalinux10, almalinux9, debian12"):
+    with pytest.raises(CloudVMError, match="Available: almalinux10, almalinux9, archlinux, "):
         load_config(env).distribution("nope")
 
 

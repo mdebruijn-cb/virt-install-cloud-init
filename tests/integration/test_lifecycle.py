@@ -48,7 +48,9 @@ pytestmark = [
 ]
 
 DISTRO = os.environ.get("CLOUDVM_IT_DISTRO", "ubuntu24.04")
-ROOT_GB = 8
+# Larger than any shipped image (the Oracle Linux images are 37 GiB); the
+# volume is sparse, so this costs no real disk space.
+ROOT_GB = 48
 DATA_GB = 1
 LAUNCH_TIMEOUT = 30 * 60
 AGENT_TIMEOUT = 180
@@ -199,9 +201,10 @@ def test_vm_lifecycle(  # noqa: PLR0915 - one scenario, step by step
     assert hv.capacity(data) == DATA_GB * GIB
 
     # 3. cloud-init ran inside the guest: the agent it installed answers and
-    #    reports the hostname from our meta-data.
+    #    reports the hostname from our meta-data. Some images (Fedora, CentOS
+    #    Stream) set the fully qualified name, so compare the first label.
     host = wait_for("the guest agent", AGENT_TIMEOUT, lambda: agent(domain, "guest-get-host-name"))
-    assert host["host-name"] == vm_name
+    assert host["host-name"].split(".")[0] == vm_name
 
     # 4. list-vm-ips shows the VM with its DHCP address on the primary network.
     def listed_address() -> str | None:
@@ -219,7 +222,8 @@ def test_vm_lifecycle(  # noqa: PLR0915 - one scenario, step by step
     # 5. Log in with the key cloud-init installed and check from inside.
     guest = Guest(address, ssh_key)
     wait_for("SSH login", SSH_TIMEOUT, lambda: guest.run("true", timeout=15).returncode == 0)
-    assert guest.output("hostname") == vm_name
+    # uname, because Arch Linux images ship without the hostname command.
+    assert guest.output("uname -n").split(".")[0] == vm_name
     status = guest.run("cloud-init status --wait --long", timeout=300)
     assert status.returncode == 0, f"cloud-init reported problems:\n{status.stdout}{status.stderr}"
     assert "status: done" in status.stdout
