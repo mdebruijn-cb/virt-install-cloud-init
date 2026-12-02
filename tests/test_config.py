@@ -65,10 +65,19 @@ def test_missing_launch_vm_ini_is_an_error(env: dict[str, str], tmp_path: Path) 
         load_config({**env, "LAUNCH_VM_INI": str(tmp_path / "typo.ini")})
 
 
-@pytest.mark.parametrize("line", ["vcpus = two", "memory = 0", "wait_minutes = -5"])
-def test_non_positive_numbers_are_refused(env: dict[str, str], line: str) -> None:
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[launch]\nvcpus = two\n",
+        "[launch]\nmemory = 0\n",
+        "[launch]\nwait_minutes = -5\n",
+        "[ubuntu24.04]\nmin_disk = 3.5\n",
+        "[ubuntu24.04]\nmin_disk = 0\n",
+    ],
+)
+def test_non_positive_numbers_are_refused(env: dict[str, str], text: str) -> None:
     with pytest.raises(CloudVMError, match="positive integer"):
-        load_config(with_user_ini(env, f"[launch]\n{line}\n"))
+        load_config(with_user_ini(env, text))
 
 
 @pytest.mark.parametrize(
@@ -101,6 +110,7 @@ def test_shipped_distributions_use_derived_defaults(env: dict[str, str]) -> None
         source="source-ubuntu24.04.img",
         os_variant="ubuntu24.04",
         console="pty,target_type=virtio",
+        min_disk=4,
     )
     assert config.distribution("debian13").console == "pty,target_type=serial"
     assert config.distribution("rockylinux10").os_variant == "rocky9"
@@ -111,6 +121,12 @@ def test_every_shipped_distribution_has_an_https_url(env: dict[str, str]) -> Non
     assert len(config.distributions) >= 9
     for distribution in config.distributions.values():
         assert distribution.url.startswith("https://"), distribution.name
+        assert distribution.min_disk, f"{distribution.name} has no min_disk"
+
+
+def test_min_disk_is_optional_for_user_distributions(env: dict[str, str]) -> None:
+    config = load_config(with_user_ini(env, "[mine]\nurl = https://example.org/m.qcow2\n"))
+    assert config.distribution("mine").min_disk is None
 
 
 def test_user_file_adds_and_overrides_distributions(env: dict[str, str]) -> None:

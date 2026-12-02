@@ -25,7 +25,7 @@ _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _LAUNCH_KEYS = frozenset(
     {"network", "domain", "vcpus", "memory", "pool", "wait_minutes", "cloud_config"}
 )
-_DISTRIBUTION_KEYS = frozenset({"url", "os_variant", "source", "console"})
+_DISTRIBUTION_KEYS = frozenset({"url", "os_variant", "source", "console", "min_disk"})
 # Only keys that make sense for every distribution may go in [DEFAULT].
 _DEFAULT_KEYS = frozenset({"console"})
 
@@ -39,6 +39,8 @@ class Distribution:
     source: str
     os_variant: str
     console: str | None = None
+    # The image's own virtual size in GiB, rounded up: the smallest root disk.
+    min_disk: int | None = None
 
 
 @dataclass(frozen=True)
@@ -197,4 +199,5 @@ def _distribution(parser: configparser.ConfigParser, name: str) -> Distribution:
         source=source,
         os_variant=section.get("os_variant", name).strip(),
         console=section.get("console", "").strip() or None,
+        min_disk=_positive_int(section, "min_disk", 0) if "min_disk" in section else None,
     )

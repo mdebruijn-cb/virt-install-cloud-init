@@ -240,6 +240,7 @@ class Launcher:
     def run(self) -> None:
         """Build the VM. Every check that can fail runs before storage is changed."""
         self.check_cloud_config()
+        self.check_min_disk()
         virt_install = find_virt_install()
         self.hv.check_pool(self.settings.pool)
         self.remove_existing_domain()
@@ -269,6 +270,19 @@ class Launcher:
                 f"not power itself off, so this run will wait "
                 f"{self.settings.wait_minutes} minutes and fail.",
                 file=sys.stderr,
+            )
+
+    def check_min_disk(self) -> None:
+        """Refuse a root disk below the distribution's min_disk, before any download.
+
+        check_resize still compares with the image itself, which may have
+        grown since min_disk was written down.
+        """
+        size, minimum = self.options.size, self.distribution.min_disk
+        if size is not None and minimum is not None and size < minimum:
+            raise CloudVMError(
+                f"Disk size {size}G is smaller than the {self.distribution.name} image "
+                f"({minimum}G). Use -s {minimum} or more."
             )
 
     def remove_existing_domain(self) -> None:

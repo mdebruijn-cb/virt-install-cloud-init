@@ -107,6 +107,9 @@ os_variant = fedora41
 Only `url` is required. `os_variant` defaults to the section name, `source`
 (the base volume name) to `source-<name>.img`, and `console` to
 `pty,target_type=virtio`. Run `osinfo-query os` for valid `os_variant` values.
+`min_disk` is the image's own size in GB, rounded up. When set, `launch-vm`
+refuses a smaller `-s` before downloading anything, and the integration test
+sizes its root disk from it.
 
 ---
 
@@ -137,8 +140,9 @@ launch-vm -d ubuntu24.04 -n my-ubuntu-vm -c 2 -m 2048 -s 32 -a 50 -N isolated
 - **`-c 2`** → CPUs
 - **`-m 2048`** → Memory (MB)
 - **`-s 32`** → Root disk size (GB). Without it the disk is as small as the
-  cloud image (often 2-4 GB), which may be too small for the package upgrade
-  that cloud-init runs
+  cloud image (`min_disk` in `distributions.ini`: 2-10 GB for most, 37 GB for
+  Oracle Linux), which may be too small for the package upgrade that
+  cloud-init runs
 - **`-a 50`** → Additional data disk size (GB)
 - **`-N isolated`** → Secondary NIC attached to libvirt network `isolated`
 - **`-f`** → Force a fresh download of the base image even if it already exists

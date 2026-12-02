@@ -48,9 +48,9 @@ pytestmark = [
 ]
 
 DISTRO = os.environ.get("CLOUDVM_IT_DISTRO", "ubuntu24.04")
-# Larger than any shipped image (the Oracle Linux images are 37 GiB); the
-# volume is sparse, so this costs no real disk space.
-ROOT_GB = 48
+# The root disk grows this much beyond the image's min_disk, so the test sees
+# growpart extend the root partition.
+ROOT_GROWTH_GB = 4
 DATA_GB = 1
 LAUNCH_TIMEOUT = 30 * 60
 AGENT_TIMEOUT = 180
@@ -138,6 +138,24 @@ class Guest:
         return result.stdout.strip()
 
 
+MAX_UNALLOCATED = 16 * 1024 * 1024
+
+
+def check_linux_guest(guest: Guest, root_gb: int) -> None:
+    status = guest.run("cloud-init status --wait --long", timeout=300)
+    assert status.returncode == 0, f"cloud-init reported problems:\n{status.stdout}{status.stderr}"
+    assert "status: done" in status.stdout
+    assert guest.output("systemctl is-active qemu-guest-agent") == "active"
+    assert int(guest.output("lsblk -bdno SIZE /dev/vdb")) == DATA_GB * GIB
+    # The root disk has the resized capacity, and growpart moved the root
+    # partition's end to the end of the disk. The image keeps its /boot and
+    # EFI partitions, so the file system itself is smaller than the disk.
+    assert int(guest.output("lsblk -bdno SIZE /dev/vda")) == root_gb * GIB
+    layout = guest.output("lsblk -bno NAME,SIZE,MOUNTPOINTS /dev/vda; df -B1 /")
+    disk, *partitions = (int(size) for size in guest.output("lsblk -bnlo SIZE /dev/vda").split())
+    assert disk - sum(partitions) < MAX_UNALLOCATED, f"growpart left space unused:\n{layout}"
+
+
 @pytest.fixture
 def ssh_key(tmp_path: Path) -> Path:
     keygen = shutil.which("ssh-keygen")
@@ -167,10 +185,14 @@ def vm_name(hv: Hypervisor) -> Generator[str, None, None]:
     assert not problems, f"cleanup of {name} incomplete: {problems}"
 
 
-def test_vm_lifecycle(  # noqa: PLR0915 - one scenario, step by step
+def test_vm_lifecycle(
     hv: Hypervisor, vm_name: str, ssh_key: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = load_config(os.environ).settings
+    config = load_config(os.environ)
+    settings = config.settings
+    min_disk = config.distribution(DISTRO).min_disk
+    assert min_disk, f"[{DISTRO}] needs min_disk to size the test's root disk"
+    root_gb = min_disk + ROOT_GROWTH_GB
     token = secrets.token_hex(8)
     public_key = ssh_key.with_suffix(".pub").read_text(encoding="utf-8").strip()
     cloud_config = tmp_path / "cloud-config.yml"
@@ -182,7 +204,7 @@ def test_vm_lifecycle(  # noqa: PLR0915 - one scenario, step by step
     # 1. Launch: clone, resize, extra disk, cloud-init, power-off, restart.
     started = time.monotonic()
     launch = run_tool(
-        "launch-vm", "-d", DISTRO, "-n", vm_name, "-s", str(ROOT_GB), "-a", str(DATA_GB),
+        "launch-vm", "-d", DISTRO, "-n", vm_name, "-s", str(root_gb), "-a", str(DATA_GB),
         timeout=LAUNCH_TIMEOUT,
     )  # fmt: skip
     print(launch.stdout, file=sys.stderr)
@@ -197,7 +219,7 @@ def test_vm_lifecycle(  # noqa: PLR0915 - one scenario, step by step
     data = hv.volume(settings.pool, f"vm-{vm_name}-data.qcow2")
     assert root is not None
     assert data is not None
-    assert hv.capacity(root) == ROOT_GB * GIB
+    assert hv.capacity(root) == root_gb * GIB
     assert hv.capacity(data) == DATA_GB * GIB
 
     # 3. cloud-init ran inside the guest: the agent it installed answers and
@@ -224,20 +246,8 @@ def test_vm_lifecycle(  # noqa: PLR0915 - one scenario, step by step
     wait_for("SSH login", SSH_TIMEOUT, lambda: guest.run("true", timeout=15).returncode == 0)
     # uname, because Arch Linux images ship without the hostname command.
     assert guest.output("uname -n").split(".")[0] == vm_name
-    status = guest.run("cloud-init status --wait --long", timeout=300)
-    assert status.returncode == 0, f"cloud-init reported problems:\n{status.stdout}{status.stderr}"
-    assert "status: done" in status.stdout
     assert guest.output("sudo -n cat /var/lib/cloudvm-it/token") == token
-    assert guest.output("systemctl is-active qemu-guest-agent") == "active"
-    assert int(guest.output("lsblk -bdno SIZE /dev/vdb")) == DATA_GB * GIB
-    # The root disk has the resized capacity, and growpart moved the root
-    # partition's end to the end of the disk. The image keeps its /boot and
-    # EFI partitions, so the file system itself is smaller than the disk.
-    assert int(guest.output("lsblk -bdno SIZE /dev/vda")) == ROOT_GB * GIB
-    layout = guest.output("lsblk -bno NAME,SIZE,MOUNTPOINTS /dev/vda; df -B1 /")
-    disk, *partitions = (int(size) for size in guest.output("lsblk -bnlo SIZE /dev/vda").split())
-    unallocated = disk - sum(partitions)
-    assert unallocated < 16 * 1024 * 1024, f"growpart left space unused:\n{layout}"
+    check_linux_guest(guest, root_gb)
 
     # 6. A second launch with the same name is refused.
     again = run_tool("launch-vm", "-d", DISTRO, "-n", vm_name)

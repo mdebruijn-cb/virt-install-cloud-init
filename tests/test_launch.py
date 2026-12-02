@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -171,6 +172,20 @@ def test_disk_smaller_than_image_is_refused_before_cloning(
     with pytest.raises(CloudVMError, match="smaller than the base image"):
         launcher(hv, cloud_config, tmp_path, opts=options(size=2)).run()
     assert volumes(hv) == {DISTRO.source}
+
+
+def test_disk_below_min_disk_is_refused_before_download(
+    hv: FakeTransferHypervisor, cloud_config: Path, tmp_path: Path
+) -> None:
+    downloads = Downloads()
+    small = Launcher(
+        hv, SETTINGS, replace(DISTRO, min_disk=4), options(size=3), cloud_config,
+        runner=Recorder(), downloader=downloads, lock_dir=tmp_path, out=io.StringIO(),
+    )  # fmt: skip
+    with pytest.raises(CloudVMError, match="Use -s 4 or more"):
+        small.run()
+    assert downloads.urls == []
+    assert volumes(hv) == set()
 
 
 def test_existing_vm_volume_needs_recreate(
