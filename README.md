@@ -45,6 +45,12 @@ which puts `launch-vm`, `remove-vm`, `list-vm-ips`, `diagnose-vm-network` and
 `gi` bindings are not on PyPI, so the environment must use the system
 interpreter and see its packages.
 
+`make install` also copies the example configuration files to
+`~/.config/virt-install-cloud-init/`, skipping any that already exist, so it
+never overwrites your own settings. Set your own SSH key and password hash
+in the copied cloud-config files before you launch a VM: the examples use a
+placeholder key and the password `cloud`.
+
 After pulling changes, run `make install` again. After a distribution
 upgrade that changes the Python version (for example 3.12 to 3.14), the
 installed environment no longer starts; run `pipx reinstall-all`. `make
@@ -58,11 +64,12 @@ example `bin/launch-vm`.
 ## **Configuration**
 
 The configuration lives in `~/.config/virt-install-cloud-init/` (or
-`$XDG_CONFIG_HOME/virt-install-cloud-init/`):
+`$XDG_CONFIG_HOME/virt-install-cloud-init/`). `make install` puts the
+examples there; to copy them by hand:
 
 ```bash
 mkdir -p ~/.config/virt-install-cloud-init
-cp examples/launch-vm.ini examples/cloud-config.yml ~/.config/virt-install-cloud-init/
+cp examples/launch-vm.ini examples/cloud-config*.yml ~/.config/virt-install-cloud-init/
 ```
 
 - **`launch-vm.ini`** sets the network, DNS domain, CPUs, memory, storage
@@ -118,11 +125,7 @@ directory. A `url` ending in `.xz` is decompressed while it downloads.
 The `freebsd14.5` and `freebsd15.1` images run nuageinit, FreeBSD's smaller
 cloud-init. It ignores `power_state` and reads only part of cloud-config, so
 these distributions use their own file, `cloud-config-freebsd.yml`, in the
-configuration directory:
-
-```bash
-cp examples/cloud-config-freebsd.yml ~/.config/virt-install-cloud-init/
-```
+configuration directory. `make install` copies the example there.
 
 Its `runcmd` powers the VM off once the first boot has finished, which is
 when `launch-vm` continues. The comments in the example list the other
