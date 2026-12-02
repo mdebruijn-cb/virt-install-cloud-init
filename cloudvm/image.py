@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import lzma
 import os
 import sys
 import tempfile
@@ -30,18 +31,26 @@ def download(
 ) -> int:
     """Download ``url`` to ``dest`` and return the number of bytes written.
 
+    An image whose URL ends in ``.xz`` (FreeBSD publishes them that way) is
+    decompressed on the fly, and the size returned is the decompressed size.
+
     Any failure, including an empty response, raises CloudVMError. The caller
     must never import a partial or empty file: a broken base image is reused
     by every later VM of that distribution.
     """
     print(f"Downloading {url}", file=out)
+    decompressor = lzma.LZMADecompressor() if url.endswith(".xz") else None
     total = 0
     try:
         with opener(url, timeout=_TIMEOUT_SECONDS) as response, dest.open("wb") as handle:
             while chunk := response.read(_CHUNK):
+                if decompressor is not None:
+                    chunk = decompressor.decompress(chunk)
                 handle.write(chunk)
                 total += len(chunk)
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+        if decompressor is not None and not decompressor.eof:
+            raise CloudVMError(f"Download of {url} failed: the xz stream is truncated.")
+    except (urllib.error.URLError, OSError, ValueError, lzma.LZMAError) as exc:
         raise CloudVMError(f"Download of {url} failed: {exc}") from exc
     if total == 0:
         raise CloudVMError(f"Download of {url} returned no data.")

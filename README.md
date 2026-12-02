@@ -109,7 +109,24 @@ Only `url` is required. `os_variant` defaults to the section name, `source`
 `pty,target_type=virtio`. Run `osinfo-query os` for valid `os_variant` values.
 `min_disk` is the image's own size in GB, rounded up. When set, `launch-vm`
 refuses a smaller `-s` before downloading anything, and the integration test
-sizes its root disk from it.
+sizes its root disk from it. `cloud_config` gives the distribution its own
+cloud-config in place of the one in `[launch]`, relative to the configuration
+directory. A `url` ending in `.xz` is decompressed while it downloads.
+
+### FreeBSD
+
+The `freebsd14.5` and `freebsd15.1` images run nuageinit, FreeBSD's smaller
+cloud-init. It ignores `power_state` and reads only part of cloud-config, so
+these distributions use their own file, `cloud-config-freebsd.yml`, in the
+configuration directory:
+
+```bash
+cp examples/cloud-config-freebsd.yml ~/.config/virt-install-cloud-init/
+```
+
+Its `runcmd` powers the VM off once the first boot has finished, which is
+when `launch-vm` continues. The comments in the example list the other
+differences from cloud-init.
 
 ---
 

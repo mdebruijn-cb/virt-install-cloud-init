@@ -218,6 +218,15 @@ def test_missing_cloud_config(hv: FakeTransferHypervisor, tmp_path: Path) -> Non
         launcher(hv, tmp_path / "missing.yml", tmp_path).run()
 
 
+def test_cloud_config_with_shutdown_in_runcmd_does_not_warn(
+    hv: FakeTransferHypervisor, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "cc.yml"
+    config.write_text("#cloud-config\nruncmd:\n  - shutdown -p now\n", encoding="utf-8")
+    launcher(hv, config, tmp_path).run()
+    assert "power_state" not in capsys.readouterr().err
+
+
 def test_cloud_config_without_power_state_warns(
     hv: FakeTransferHypervisor, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -281,6 +290,7 @@ def test_virt_install_command_layout() -> None:
         "--noreboot",
         "--noautoconsole",
         "--console", "pty,target_type=virtio",
+        "--channel", "unix,target.type=virtio,name=org.qemu.guest_agent.0",
         "--video", "none",
         "--qemu-commandline=-smbios type=1,serial=ds=nocloud;h=t1.lan",
     ]  # fmt: skip

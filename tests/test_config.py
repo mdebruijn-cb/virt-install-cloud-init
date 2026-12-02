@@ -124,6 +124,14 @@ def test_every_shipped_distribution_has_an_https_url(env: dict[str, str]) -> Non
         assert distribution.min_disk, f"{distribution.name} has no min_disk"
 
 
+def test_distribution_cloud_config_is_relative_to_config_dir(env: dict[str, str]) -> None:
+    config = load_config(env)
+    assert config.distribution("freebsd15.1").cloud_config == (
+        config_dir(env) / "cloud-config-freebsd.yml"
+    )
+    assert config.distribution("ubuntu24.04").cloud_config is None
+
+
 def test_min_disk_is_optional_for_user_distributions(env: dict[str, str]) -> None:
     config = load_config(with_user_ini(env, "[mine]\nurl = https://example.org/m.qcow2\n"))
     assert config.distribution("mine").min_disk is None

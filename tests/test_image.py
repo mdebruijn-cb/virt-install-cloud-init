@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import lzma
 import threading
 from pathlib import Path
 
@@ -16,6 +17,26 @@ def test_download_writes_file(tmp_path: Path) -> None:
     dest = tmp_path / "out"
     assert download(source.as_uri(), dest, out=io.StringIO()) == 3000
     assert dest.read_bytes() == source.read_bytes()
+
+
+def test_xz_download_is_decompressed(tmp_path: Path) -> None:
+    image = b"QFI\xfb" + bytes(range(256)) * 20
+    source = tmp_path / "image.qcow2.xz"
+    source.write_bytes(lzma.compress(image))
+    dest = tmp_path / "out"
+    assert download(source.as_uri(), dest, out=io.StringIO()) == len(image)
+    assert dest.read_bytes() == image
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [(lzma.compress(b"x" * 5000)[:-20], "truncated"), (b"not xz at all", "failed")],
+)
+def test_broken_xz_download_raises(tmp_path: Path, data: bytes, message: str) -> None:
+    source = tmp_path / "image.qcow2.xz"
+    source.write_bytes(data)
+    with pytest.raises(CloudVMError, match=message):
+        download(source.as_uri(), tmp_path / "out", out=io.StringIO())
 
 
 def test_failed_download_raises(tmp_path: Path) -> None:

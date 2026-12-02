@@ -1,0 +1,30 @@
+#cloud-config
+# FreeBSD images run nuageinit, a smaller cloud-init that differs from it:
+# - no power_state: runcmd must power the VM off (see the last line), or
+#   launch-vm waits wait_minutes for the power-off and fails;
+# - runcmd entries are plain shell lines, not lists;
+# - only the underscore key ssh_authorized_keys is read;
+# - sudo is not in the base system, so install it as a package.
+package_update: true
+packages:
+  - sudo
+  - qemu-guest-agent
+users:
+  - name: cloud
+    gecos: Cloud User
+    groups: wheel
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    # Example password is "cloud" — CHANGE THIS. Generate a hash with gen-passwd-hash
+    passwd: $6$clexample00$9Gf6jvaFDj8HhEhmV6aVZzYRHJg4aw6PRNlmmG/cnPsmeXe8zRc2hHAWzUVpGsCCh2.HsPOS4rndcQY4VUkIo.
+    ssh_authorized_keys:
+      # Replace with your own public key (ssh-ed25519 / ssh-rsa ...)
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE00 cloud@example.com
+runcmd:
+  - sysrc sshd_enable=YES
+  # The guest agent talks over a virtio console, which needs its driver.
+  - sysrc qemu_guest_agent_enable=YES
+  - sysrc -f /boot/loader.conf virtio_console_load=YES
+  # Power off only after rc deletes /firstboot at the end of this boot; a
+  # shutdown from runcmd itself would keep /firstboot and redo all of this
+  # on every later boot.
+  - daemon -f sh -c 'while [ -e /firstboot ]; do sleep 1; done; shutdown -p now'

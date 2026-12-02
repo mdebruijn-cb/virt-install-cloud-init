@@ -81,6 +81,31 @@ power_state:
   condition: true
 """
 
+# FreeBSD's nuageinit has no power_state and runs runcmd as plain shell lines,
+# so the run powers itself off from runcmd.
+FREEBSD = DISTRO.startswith("freebsd")
+FREEBSD_CLOUD_CONFIG = """\
+#cloud-config
+package_update: true
+packages:
+  - sudo
+  - qemu-guest-agent
+users:
+  - name: {user}
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - {public_key}
+runcmd:
+  - mkdir -p /var/lib/cloudvm-it && echo {token} > /var/lib/cloudvm-it/token
+  - sysrc sshd_enable=YES
+  - sysrc qemu_guest_agent_enable=YES
+  - sysrc -f /boot/loader.conf virtio_console_load=YES
+  # Power off only after rc deletes /firstboot at the end of this boot; a
+  # shutdown from runcmd itself would keep /firstboot and redo all of this
+  # on every later boot.
+  - daemon -f sh -c 'while [ -e /firstboot ]; do sleep 1; done; shutdown -p now'
+"""
+
 
 def run_tool(name: str, *args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
     """Run one of the bin/ entry points the way a user would."""
@@ -156,6 +181,19 @@ def check_linux_guest(guest: Guest, root_gb: int) -> None:
     assert disk - sum(partitions) < MAX_UNALLOCATED, f"growpart left space unused:\n{layout}"
 
 
+def check_freebsd_guest(guest: Guest, root_gb: int) -> None:
+    """Check what nuageinit was asked to do: it has no status command."""
+    guest.output("sudo -n service qemu-guest-agent status")
+    # diskinfo prints: name, sector size, media size in bytes, ...
+    assert int(guest.output("sudo -n diskinfo vtbd1").split()[2]) == DATA_GB * GIB
+    assert int(guest.output("sudo -n diskinfo vtbd0").split()[2]) == root_gb * GIB
+    # growfs grew the root partition at first boot: no large free block left.
+    layout = guest.output("sudo -n gpart show -p vtbd0")
+    sector = int(guest.output("sudo -n diskinfo vtbd0").split()[1])
+    free = [int(line.split()[1]) * sector for line in layout.splitlines() if "- free -" in line]
+    assert all(size < MAX_UNALLOCATED for size in free), f"growfs left space unused:\n{layout}"
+
+
 @pytest.fixture
 def ssh_key(tmp_path: Path) -> Path:
     keygen = shutil.which("ssh-keygen")
@@ -196,8 +234,9 @@ def test_vm_lifecycle(
     token = secrets.token_hex(8)
     public_key = ssh_key.with_suffix(".pub").read_text(encoding="utf-8").strip()
     cloud_config = tmp_path / "cloud-config.yml"
+    template = FREEBSD_CLOUD_CONFIG if FREEBSD else CLOUD_CONFIG
     cloud_config.write_text(
-        CLOUD_CONFIG.format(user=TEST_USER, public_key=public_key, token=token), encoding="utf-8"
+        template.format(user=TEST_USER, public_key=public_key, token=token), encoding="utf-8"
     )
     monkeypatch.setenv("CLOUD_CONFIG", str(cloud_config))
 
@@ -247,7 +286,10 @@ def test_vm_lifecycle(
     # uname, because Arch Linux images ship without the hostname command.
     assert guest.output("uname -n").split(".")[0] == vm_name
     assert guest.output("sudo -n cat /var/lib/cloudvm-it/token") == token
-    check_linux_guest(guest, root_gb)
+    if FREEBSD:
+        check_freebsd_guest(guest, root_gb)
+    else:
+        check_linux_guest(guest, root_gb)
 
     # 6. A second launch with the same name is refused.
     again = run_tool("launch-vm", "-d", DISTRO, "-n", vm_name)

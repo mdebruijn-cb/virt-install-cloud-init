@@ -199,6 +199,10 @@ def virt_install_command(  # noqa: PLR0913 - one argument per input to the comma
     if distribution.console:
         command += ["--console", distribution.console]
     command += [
+        # virt-install adds the guest agent channel only for operating systems
+        # that libosinfo marks as supporting it, which leaves out FreeBSD.
+        "--channel",
+        "unix,target.type=virtio,name=org.qemu.guest_agent.0",
         "--video",
         "none",
         f"--qemu-commandline=-smbios type=1,serial=ds=nocloud;h={options.name}.{settings.domain}",
@@ -264,9 +268,11 @@ class Launcher:
         if not self.cloud_config.is_file():
             raise CloudVMError(f"Cloud-init config file '{self.cloud_config}' not found.")
         text = self.cloud_config.read_text(encoding="utf-8")
-        if not re.search(r"^power_state:", text, re.MULTILINE):
+        # FreeBSD's nuageinit has no power_state; its runcmd ends with a shutdown.
+        if not re.search(r"^power_state:|\b(shutdown|poweroff)\b", text, re.MULTILINE):
             print(
-                f"Warning: {self.cloud_config} has no 'power_state' section. The VM will "
+                f"Warning: {self.cloud_config} has no 'power_state' section or shutdown "
+                f"command. The VM will "
                 f"not power itself off, so this run will wait "
                 f"{self.settings.wait_minutes} minutes and fail.",
                 file=sys.stderr,
@@ -424,7 +430,9 @@ def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] | None = 
             print(f"Using custom launch-vm.ini: {env['LAUNCH_VM_INI']}")
         options = parse_args(argv, settings)
         distribution = config.distribution(options.distribution)
-        cloud_config = Path(env.get("CLOUD_CONFIG") or settings.cloud_config)
+        cloud_config = Path(
+            env.get("CLOUD_CONFIG") or distribution.cloud_config or settings.cloud_config
+        )
         uri = default_uri(env)
         print(f"Using libvirt connection: {uri}")
         with Hypervisor.connect(uri) as hypervisor:

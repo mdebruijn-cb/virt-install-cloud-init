@@ -64,6 +64,14 @@ def test_launch_main_missing_cloud_config(
     assert "missing.yml' not found" in capsys.readouterr().err
 
 
+def test_launch_main_uses_the_distribution_cloud_config(
+    tool_env: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = {k: v for k, v in tool_env.items() if k != "CLOUD_CONFIG"}
+    assert launch.main(["-d", "freebsd15.1", "-n", "vm1"], env) == 1
+    assert "cloud-config-freebsd.yml' not found" in capsys.readouterr().err
+
+
 def test_find_virt_install_requires_the_program(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(launch.shutil, "which", lambda _name: None)
     with pytest.raises(CloudVMError, match="virt-install not found"):
