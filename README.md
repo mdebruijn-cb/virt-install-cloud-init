@@ -4,9 +4,15 @@ Python tools to **create, deploy, and remove cloud-init-enabled virtual
 machines** using `virt-install` and the libvirt Python bindings.
 
 Version 2.0.0 was tested end to end on **Ubuntu 26.04 LTS** (Python 3.14,
-libvirt 12.0, `virt-install` 5.1). The CI workflow runs the unit tests on Ubuntu
-22.04 and 24.04. Other Debian-based systems with Python 3.10 or later and a
-working libvirt setup should work but are untested.
+libvirt 12.0, QEMU 10.2, `virt-install` 5.1). On 2026-12-03 the lifecycle
+test, which launches a VM, logs in over SSH and checks the result from inside,
+passed for all 19 distributions in
+[`distributions.ini`](cloudvm/distributions.ini) on the local hypervisor. It
+also passed for Debian 13 and FreeBSD 15.1 on a remote hypervisor; see
+[Deploying to a Remote Hypervisor](#deploying-to-a-remote-hypervisor). The CI
+workflow runs the unit tests on Ubuntu 24.04 and 26.04. Other Debian-based
+systems with Python 3.10 or later and a working libvirt setup should work but
+are untested.
 
 ---
 
@@ -120,7 +126,7 @@ sizes its root disk from it. `cloud_config` gives the distribution its own
 cloud-config in place of the one in `[launch]`, relative to the configuration
 directory. A `url` ending in `.xz` is decompressed while it downloads.
 
-### FreeBSD
+### **FreeBSD**
 
 The `freebsd14.5` and `freebsd15.1` images run nuageinit, FreeBSD's smaller
 cloud-init. It ignores `power_state` and reads only part of cloud-config, so
@@ -192,11 +198,42 @@ image take turns importing it.
 ### **Deploying to a Remote Hypervisor**
 
 The tools use the system libvirt instance (`qemu:///system`) unless
-`LIBVIRT_DEFAULT_URI` says otherwise:
+`LIBVIRT_DEFAULT_URI` says otherwise. Every tool works against a remote KVM
+host over SSH:
 
 ```bash
 export LIBVIRT_DEFAULT_URI="qemu+ssh://user@hypervisor/system"
+launch-vm -d debian13 -n web-01
+list-vm-ips
+remove-vm -d web-01
 ```
+
+What runs where:
+
+- **Your machine** runs the tools and `virt-install`, downloads the images
+  (and decompresses `.xz` ones), and reads `launch-vm.ini` and the
+  cloud-config files.
+- **The hypervisor** needs only libvirt and QEMU/KVM. The base image is
+  streamed into its storage pool over the libvirt connection, so the first
+  launch of each distribution sends the whole image over SSH (about 400 MB
+  for Debian, 2.5 GB for FreeBSD). Later launches clone it on the hypervisor.
+
+The hypervisor needs the storage pool and network named in your
+`launch-vm.ini`, and an SSH login, preferably by key, for a user in its
+`libvirt` group.
+
+Two limits apply:
+
+- The lock that stops two runs from importing the same base image at once is
+  a file on your machine. Runs from two machines against one hypervisor are
+  not coordinated.
+- A VM on the hypervisor's NAT network is reachable only from the
+  hypervisor. Log in through it with `ssh -J user@hypervisor cloud@<VM_IP>`.
+
+**Verified** on 2026-12-02: the lifecycle test (see [Development](#development))
+passed for `debian13` and `freebsd15.1` over `qemu+ssh` to a nested
+hypervisor, an Ubuntu 24.04 VM with libvirt from its own packages, running
+on the Ubuntu 26.04 test machine.
 
 ---
 
