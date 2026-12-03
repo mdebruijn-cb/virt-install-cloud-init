@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import libvirt
 import pytest
 
 from cloudvm import CloudVMError, diagnose, ips, remove
@@ -26,6 +27,30 @@ def test_ips_skips_shut_off_vms(hv: Hypervisor) -> None:
     assert domain is not None
     domain.destroy()
     assert ips.collect(hv, SETTINGS) == []
+
+
+def test_ips_skips_vm_removed_while_listing(
+    hv: Hypervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A VM removed between listing and reading its state used to fail the whole run."""
+    read_state = Hypervisor.state
+
+    def remove_then_read(domain: libvirt.virDomain) -> str:
+        domain.destroy()
+        domain.undefine()
+        return read_state(domain)
+
+    monkeypatch.setattr(hv, "state", remove_then_read)
+    assert ips.collect(hv, SETTINGS) == []
+
+
+def test_ips_still_reports_other_errors(hv: Hypervisor, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(_domain: libvirt.virDomain) -> str:
+        raise CloudVMError("Cannot read state of 'web': connection lost")
+
+    monkeypatch.setattr(hv, "state", broken)
+    with pytest.raises(CloudVMError, match="connection lost"):
+        ips.collect(hv, SETTINGS)
 
 
 def test_ips_shows_pending_without_address() -> None:

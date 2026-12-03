@@ -7,7 +7,9 @@ import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from cloudvm import __version__, cli
+import libvirt
+
+from cloudvm import CloudVMError, __version__, cli
 from cloudvm.config import Settings, load_config
 from cloudvm.hypervisor import Hypervisor, default_uri
 
@@ -28,21 +30,22 @@ def collect(hypervisor: Hypervisor, settings: Settings) -> list[Row]:
     """Return a row for every VM that is not shut off.
 
     Addresses come from DHCP leases on the primary network, matched to the VM
-    by MAC address.
+    by MAC address. A VM that is removed while the table is being built is
+    left out instead of failing the whole listing.
     """
     rows: list[Row] = []
     for domain in hypervisor.domains():
-        state = hypervisor.state(domain)
-        if state == "shut off":
-            continue
-        rows.append(
-            Row(
-                name=domain.name(),
-                state=state,
-                hostname=f"{domain.name()}.{settings.domain}",
-                addresses=hypervisor.addresses(domain, settings.network),
-            )
-        )
+        name = domain.name()
+        try:
+            state = hypervisor.state(domain)
+            if state == "shut off":
+                continue
+            addresses = hypervisor.addresses(domain, settings.network)
+        except (CloudVMError, libvirt.libvirtError):
+            if hypervisor.domain(name) is None:
+                continue
+            raise
+        rows.append(Row(name, state, f"{name}.{settings.domain}", addresses))
     return rows
 
 
